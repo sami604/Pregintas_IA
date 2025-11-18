@@ -1,0 +1,185 @@
+// Configuración de la API de Gemini
+const API_KEY = "AIzaSyBJXl9vVlAQEGNumjvkR7MSODwguB8-6KU"; 
+const MODEL = "gemini-2.0-flash"; 
+
+// Lista de temas para generar preguntas aleatorias
+const temas = [
+    "concepto de arreglo y operaciones sobre arreglos",
+    "concepto de diccionarios y funciones básicas",
+    "operadores lógicos, aritméticos, de comparación, ternario",
+    "uso de la consola para debuggear",
+    "funciones con parámetros por default",
+    "eventos en JavaScript",
+    "manipulación del DOM",
+    "propiedades de CSS",
+    "selectores de CSS",
+    "etiquetas semánticas de HTML"
+];
+
+let contadores = {
+    correctas: 0,
+    incorrectas: 0
+};
+
+let preguntaActual = null;
+
+async function respuestaAPI() {
+    const temaAleatorio = temas[Math.floor(Math.random() * temas.length)];
+    
+    const prompt = `En el contexto de JavaScript, CSS y HTML. Genera una pregunta de opción múltiple sobre el siguiente tema: ${temaAleatorio}. Proporciona cuatro opciones de respuesta y señala cuál es la correcta.    
+    Genera la pregunta y sus posibles respuestas en formato JSON como el siguiente ejemplo, asegurándote de que el resultado SÓLO contenga el objeto JSON y no texto adicional:
+    {
+      "question": "¿Cuál de los siguientes métodos agrega un elemento al final de un arreglo en JavaScript?",
+      "options": [
+        "a) shift()",
+        "b) pop()",
+        "c) push()",
+        "d) unshift()"
+      ],
+      "correct_answer": "c) push()",
+      "explanation": "El método push() agrega uno o más elementos al final de un arreglo y devuelve la nueva longitud del arreglo."
+    }`;
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${API_KEY}`;
+
+    try {
+        const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                contents: [{
+                    parts: [{ text: prompt }]
+                }],
+                generationConfig: {
+                    temperature: 0.25,
+                    responseMimeType: "application/json"
+                }
+            })
+        });
+
+        if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(`Error HTTP ${response.status}: ${JSON.stringify(errorData)}`);
+        }
+
+        const data = await response.json();
+        console.log("Respuesta de API:", data);
+
+        const textResult = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        
+        if (textResult) {
+            const textResultTrimmed = textResult.trim();
+            const firstBraceIndex = textResultTrimmed.indexOf('{');
+            const lastBraceIndex = textResultTrimmed.lastIndexOf('}');
+            const jsonString = textResultTrimmed.substring(firstBraceIndex, lastBraceIndex + 1);
+            
+            const questionData = JSON.parse(jsonString);
+            console.log("Pregunta generada:", questionData);
+            return questionData;
+        } else {
+            console.log("No se pudo extraer el texto de la respuesta.");
+            return null;
+        }
+
+    } catch (error) {
+        console.error("Error en la petición:", error);
+        document.getElementById('question').className = 'text-danger';
+        document.getElementById('question').textContent = 'Error al cargar la pregunta. Verifica tu API key.';
+        return null;
+    }
+}
+
+function desplegarContadores() {
+    document.getElementById('correctas').textContent = contadores.correctas;
+    document.getElementById('incorrectas').textContent = contadores.incorrectas;
+}
+
+function desplegarPregunta(datosPregunta) {
+    preguntaActual = datosPregunta;
+    
+    document.getElementById('question').className = 'fs-5 fw-bold';
+    document.getElementById('question').textContent = datosPregunta.question;
+    
+    const optionsContainer = document.getElementById('options');
+    optionsContainer.innerHTML = '';
+    
+    datosPregunta.options.forEach((option, index) => {
+        const button = document.createElement('button');
+        button.className = 'btn btn-outline-primary btn-lg';
+        button.textContent = option;
+        button.onclick = () => verificarRespuesta(option);
+        optionsContainer.appendChild(button);
+    });
+}
+
+function verificarRespuesta(respuestaSeleccionada) {
+    const botonesOpciones = document.querySelectorAll('#options button');
+
+    botonesOpciones.forEach(btn => btn.disabled = true);
+    
+    if (respuestaSeleccionada === preguntaActual.correct_answer) {
+        contadores.correctas++;
+
+        botonesOpciones.forEach(btn => {
+            if (btn.textContent === respuestaSeleccionada) {
+                btn.className = 'btn btn-success btn-lg';
+            }
+        });
+
+        mostrarMensaje('¡Correcto! ' + preguntaActual.explanation, 'success');
+    } else {
+        contadores.incorrectas++;
+
+        botonesOpciones.forEach(btn => {
+            if (btn.textContent === respuestaSeleccionada) {
+                btn.className = 'btn btn-danger btn-lg';
+            }
+            if (btn.textContent === preguntaActual.correct_answer) {
+                btn.className = 'btn btn-success btn-lg';
+            }
+        });
+
+        mostrarMensaje('Incorrecto. ' + preguntaActual.explanation, 'danger');
+    }
+
+    desplegarContadores();
+
+    setTimeout(() => {
+        const nextButton = document.createElement('button');
+        nextButton.className = 'btn btn-primary btn-lg mt-3';
+        nextButton.textContent = 'Siguiente Pregunta';
+        nextButton.onclick = cargarPregunta;
+        document.getElementById('question-container').appendChild(nextButton);
+    }, 500);
+}
+
+function mostrarMensaje(mensaje, tipo) {
+    const alertDiv = document.createElement('div');
+    alertDiv.className = `alert alert-${tipo} mt-3`;
+    alertDiv.textContent = mensaje;
+    document.getElementById('question-container').appendChild(alertDiv);
+}
+
+async function cargarPregunta() {
+    // Limpiar interfaz
+    document.getElementById('question').className = 'text-warning fs-5';
+    document.getElementById('question').textContent = 'Cargando pregunta de Gemini...';
+    document.getElementById('options').innerHTML = '';
+
+    const alerts = document.querySelectorAll('.alert');
+    alerts.forEach(alert => alert.remove());
+    const nextButtons = document.querySelectorAll('#question-container button');
+    nextButtons.forEach(btn => btn.remove());
+
+    const datosPregunta = await respuestaAPI();
+    
+    if (datosPregunta) {
+        desplegarPregunta(datosPregunta);
+    }
+}
+
+window.onload = () => {
+    console.log("Trivia iniciada");
+    desplegarContadores();
+    cargarPregunta();
+};
